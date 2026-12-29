@@ -344,10 +344,20 @@ function show(id){['title','select','main'].forEach(x=>(x==='main'?document.quer
 // ── 교차 드래프트 ──
 const need=p=>Math.max(0,Math.min(3,PICKS)-p.hand.filter(basic).length);
 const pickable=(p,c)=>PICKS-p.hand.length>need(p)||basic(c)||!pool.some(basic);
+// ── 신속대전(친구대전 코드 0810): 랜덤 배정 · 3점 내기 · 턴 시작 자동 뽑기 ──
+const quick=()=>!!NET&&!!NET.quick;
+const goal=()=>quick()?3:4;
+// 두 기기가 같은 seed를 쓰므로 배정 결과가 서로 일치함
+function quickDeal(){
+ for(let k=0;k<PICKS;k++)for(const i of [0,1])pick(i,pool.find(c=>pickable(P[i],c)));
+ shuffle([...itemPool]).slice(0,ITEM_MAX*2).forEach((c,k)=>takeItem(k%2,c));
+ start();say('⚡ 신속대전! 카드 랜덤 배정 · 3점 내기');say('첫 배치: 전장과 대기석에 카드를 놓으세요. 2P가 선공입니다.');render();
+}
 function startDraft(){
  pool=shuffle(POOL.filter(c=>!c.from));PICKS=Math.min(7,Math.floor(pool.length/2));G=[];stadium=null;busy=false;over=false;
  P=[0,1].map(i=>(i===ME?'나':NET?'상대':'CPU')).map(name=>({name,hand:[],items:[],active:null,bench:[],score:0}));
  itemPool=ITEMS.map(c=>({...c}));
+ if(quick())return quickDeal();
  show('select');draftView();
 }
 // 모든 메가는 진화 직전 카드의 약점·저항력을 그대로 유지
@@ -495,6 +505,7 @@ function nextTurn(){
  p.bench.forEach(u=>{if(u.regen)u.dmg=Math.max(0,u.dmg-u.regen)});
  field(p).forEach(u=>Object.keys(u.cd).forEach(k=>{if(u.cd[k]>0)u.cd[k]--}));
  say(`▶ ${p.name}의 턴`);
+ if(quick()&&p.deck.length){const c=p.deck.shift();p.hand.push(c);fly(turn,c,40);say(`${p.name}: 자동으로 카드 뽑기`)}
  busy=!NET&&turn===1;render();
  if(busy)setTimeout(cpu,1200);
 }
@@ -592,7 +603,7 @@ function resolve(){
 }
 function checkWin(){
  // 전장·대기석이 비고 손패에 낼 포켓몬이 없거나(덱은 제외), 4점을 내주면 패배. CPU도 동일
- const lost=P.map((q,i)=>!q.active&&!q.bench.length&&!q.hand.some(basic)||P[1-i].score>=4);
+ const lost=P.map((q,i)=>!q.active&&!q.bench.length&&!q.hand.some(basic)||P[1-i].score>=goal());
  if(!lost[0]&&!lost[1])return false;
  win(lost[0]&&lost[1]?-1:lost[0]?1:0);return true;
 }
@@ -1013,11 +1024,11 @@ function mini(i,u,active){
 // 전장 우측의 뒤집힌 덱. 내 덱은 눌러서 한 장 뽑음
 function deckPile(i){
  const p=P[i],n=(p.deck||[]).length,mine=i===ME,can=mine&&n&&!setup&&!locked()&&!mustPlace(p);
- return el('button',n?`<span>${mine?'카드뽑기':'덱'}</span><small>${n}장</small>`:'<small>덱 없음</small>','deck'+(n?'':' empty')+(can?' can':''),()=>{close();amt=aim=fin=hk=null;act({t:'draw'})},!can);
+ return el('button',n?`<span>${mine&&!quick()?'카드뽑기':'덱'}</span><small>${n}장</small>`:'<small>덱 없음</small>','deck'+(n?'':' empty')+(can&&!quick()?' can':''),()=>{close();amt=aim=fin=hk=null;act({t:'draw'})},!can||quick());
 }
 function board(i,box){
  const p=P[i];box.innerHTML='';
- const bar=el('div',`<span>${p.name}</span><span class="pts">${'●'.repeat(Math.min(4,p.score))}${'○'.repeat(Math.max(0,4-p.score))}</span>`,'bar');
+ const bar=el('div',`<span>${p.name}</span><span class="pts">${'●'.repeat(Math.min(goal(),p.score))}${'○'.repeat(Math.max(0,goal()-p.score))}</span>`,'bar');
  const bench=el('div','','line'),front=el('div','','line');
  for(let n=0;n<BENCH;n++)bench.append(mini(i,p.bench[n]));
  front.append(mini(i,p.active,true),deckPile(i));
@@ -1044,7 +1055,7 @@ function render(){
  if(over){close();a.append(el('div',result,'result'));btn('새 드래프트',()=>NET?act({t:'start'}):startDraft(),pending);btn('타이틀로',toTitle);return}
  if(setup)mid.append(el('button',ready[ME]?'상대 배치 대기 중…':'배치 완료','',()=>{close();act({t:'ready'})},!p.active||lock));
   else if(!lock&&mustPlace(p))mid.append(el('button',p.bench.length?'전장에 카드를 올리세요':'대기석에 카드를 내세요','',null,true));
- else mid.append(el('button',busy||turn!==ME?'상대 턴':p.deck.length?'덱을 눌러 뽑기':'턴 넘기기','',()=>{close();amt=aim=fin=hk=null;act({t:'end'})},lock||!!p.deck.length));
+ else mid.append(el('button',busy||turn!==ME?'상대 턴':!quick()&&p.deck.length?'덱을 눌러 뽑기':quick()?'턴 종료':'턴 넘기기','',()=>{close();amt=aim=fin=hk=null;act({t:'end'})},lock||!quick()&&!!p.deck.length));
  if(aim&&!lock){
   const x=aim;
   snipeTargets(x).forEach(t=>btn(`${t.n} (${P[1-ME].active===t?'전장':'대기석'}, HP ${left(t)}) 처치`,()=>{aim=null;actAttack(x,0,null,t)}));
@@ -1150,9 +1161,9 @@ function apply(m,seat){
  }else if(m.t==='mend'){
    if(mine){mend(p,m.u);render()}
   }else if(m.t==='draw'){
-  if(mine&&p.deck.length&&!mustPlace(p)){close();draw(p)}
+  if(mine&&!quick()&&p.deck.length&&!mustPlace(p)){close();draw(p)}
  }else if(m.t==='end'){
-  if(mine&&!p.deck.length&&!mustPlace(p))endTurn();
+  if(mine&&(quick()||!p.deck.length)&&!mustPlace(p))endTurn();
  }else if(m.t==='attack'){
   const a=mine&&p.active&&p.active.atk[m.a];if(!a||!canAttack(p,a))return;
   const target=field(P[1-seat])[m.target]||null;
@@ -1188,12 +1199,12 @@ async function join(){
   const r=await post('/join',{pw}),d=await r.json();
   if(!r.ok)throw new Error(d.error||'입장하지 못했어요');
   ME=d.seat;queue=[];pending=false;over=false;
-  const es=new EventSource('/events?token='+d.token);NET={token:d.token,es};
+  const es=new EventSource('/events?token='+d.token);NET={token:d.token,es,quick:pw==='0810'};
   es.onopen=()=>netbar('');
   es.onmessage=ev=>queue.push(JSON.parse(ev.data));
   es.addEventListener('peer',ev=>netbar(ev.data==='1'||!P?'':'상대의 연결을 기다리는 중…'));
   es.onerror=()=>{if(es.readyState===2){toTitle();netmsg('방이 사라졌어요. 다시 입장해 주세요')}else netbar('연결이 끊겨 다시 연결하는 중…')};
-  if(ME===0)netmsg('방을 만들었어요. 친구가 같은 비밀번호로 들어오면 시작돼요');
+  if(ME===0)netmsg(`${NET.quick?'⚡ 신속대전 ':''}방을 만들었어요. 친구가 같은 비밀번호로 들어오면 시작돼요`);
  }catch(e){$('join').disabled=false;netmsg(e.message==='Failed to fetch'?'서버에 연결할 수 없어요':e.message)}
 }
 $('join').onclick=join;
