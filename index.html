@@ -126,6 +126,13 @@ main .slot{border-color:#3f5a3a66;color:#2f452b}
 #items{display:grid;grid-template-columns:repeat(4,80px);justify-content:center;gap:6px}
 #items .card{width:auto;margin:0;padding:4px;text-align:center}
 #items .name{font-size:11px}
+#mythbox{border:2px solid #e0b13c;border-radius:10px;margin-top:12px;padding:4px 6px 10px;text-align:center}
+:is(#mslot,#omslot){display:grid;grid-template-columns:96px;justify-content:center}
+:is(#mslot,#omslot) button{min-height:72px;padding:3px;font-size:11px;margin:0;border:2px dashed #e0b13c;background:none}
+:is(#mslot,#omslot) button:disabled.got{border-style:solid;opacity:1;background:var(--panel);color:var(--ink)}
+#myths{display:grid;grid-template-columns:repeat(4,80px);justify-content:center;gap:6px;margin-top:8px}
+#myths .card{width:auto;margin:0;padding:4px;text-align:center}
+#myths .name{font-size:11px}
 #hand{flex-wrap:wrap;gap:4px 0}
 #multi{margin-top:18px;display:flex;flex-direction:column;align-items:center;gap:8px}
 #pw{font-size:16px;padding:10px;width:220px;text-align:center;border-radius:8px;border:2px solid #cfb47a}
@@ -183,6 +190,7 @@ main #hand .card.mcard .mn{font-size:10px;letter-spacing:-.5px;padding-right:0}
 <div id="picks"></div>
 <div id="pool"></div>
 <div id="itembox"><p id="itemmsg" role="status"></p><div id="slots"></div><div id="items"></div><p id="omsg"></p><div id="oslots"></div></div>
+<div id="mythbox" hidden><p id="mythmsg" role="status"></p><div id="mslot"></div><div id="myths"></div><p id="omythmsg"></p><div id="omslot"></div></div>
 <button id="begin" hidden>배치 시작</button>
 <button id="back">타이틀로</button>
 </section>
@@ -283,7 +291,10 @@ const MYTHS=[
 // ── 신화아이템 모드 (코드 0716) ──
 let cpuMyth=false,strike=null;
 const mythMode=()=>NET?!!NET.myth:cpuMyth;
-const canTake=(who,c)=>!c.myth||!P[who].items.some(x=>x.myth);
+const normals=p=>p.items.filter(x=>!x.myth),myths=p=>p.items.filter(x=>x.myth);
+const mythOn=()=>mythMode()&&!quick();
+const normalDone=()=>P.every(p=>normals(p).length===ITEM_MAX);
+const canTake=(who,c)=>c.myth?normalDone()&&!myths(P[who]).length:normals(P[who]).length<ITEM_MAX;
 const isRaw=u=>!!u&&!!(u.raw||u.tool&&u.tool.gaze);
 // 공격 뒤 처치 보상: 반격으로 쓰러뜨린 경우도 포함
 function credit(){
@@ -335,7 +346,8 @@ let ME=0,NET=null,pending=false,ready=[],queue=[],rnd=Math.random;
 // 내가 지금 조작할 수 없는 상태
 const locked=()=>busy||over||pending||!!NET&&(setup?!!ready[ME]:turn!==ME);
 // 드래프트 턴: 번갈아. 포켓몬은 1P부터, 아이템은 포켓몬을 늦게 고른 2P(CPU)부터
-const picker=k=>{const f=k==='items'?1:0;return P[f][k].length<=P[1-f][k].length?f:1-f};
+// 신화 선택은 아이템 6장을 모두 고른 뒤, 1P부터
+const picker=k=>{const myth=k==='items'&&normalDone(),f=k==='items'&&!myth?1:0;const count=p=>k!=='items'?p[k].length:(myth?myths:normals)(p).length;return count(P[f])<=count(P[1-f])?f:1-f};
 const SN={poison:'독',stun:'마비',lock:'교체불가',burn:'화상'};
 
 // ── 규칙 엔진 ──
@@ -404,7 +416,7 @@ function myPick(c){
  setTimeout(cpuPick,600);
 }
 const monDone=()=>P.every(p=>p.hand.length===PICKS);
-const itemDone=()=>P.every(p=>p.items.length===ITEM_MAX);
+const itemDone=()=>normalDone()&&(!mythOn()||P.every(p=>myths(p).length===1));
 function takeItem(who,c){itemPool.splice(itemPool.indexOf(c),1);P[who].items.push(c)}
 function myItem(c){
  if(busy||!canTake(0,c))return;takeItem(0,c);busy=true;draftView();
@@ -413,7 +425,7 @@ function myItem(c){
 function cpuPick(){
  if(NET)return;
  if(!busy||$('select').hidden)return;
- if(monDone()){if(P[1].items.length<ITEM_MAX)takeItem(1,itemChoice());return cpuNext()}
+ if(monDone()){if(!itemDone()&&picker('items')===1)takeItem(1,itemChoice());return cpuNext()}
  pick(1,draftChoice());
  cpuNext();
 }
@@ -498,7 +510,7 @@ const skill=(a,u)=>{
 };
 function draftView(){
  const me=P[ME],done=monDone(),all=done&&itemDone(),mine=!NET||picker(done?'items':'hand')===ME;
- $('turnmsg').textContent=all?'드래프트 완료':busy?(NET?'상대가 고르는 중…':'CPU가 고르는 중…'):!mine?'상대가 고르는 중…':done?`내 턴: ${me.items.length+1}/${ITEM_MAX}번째 아이템을 고르세요`:`내 턴: ${me.hand.length+1}/${PICKS}번째 카드를 고르세요`;
+ $('turnmsg').textContent=all?'드래프트 완료':busy?(NET?'상대가 고르는 중…':'CPU가 고르는 중…'):!mine?'상대가 고르는 중…':done?(normalDone()?'내 턴: 신화 아이템을 고르세요':`내 턴: ${normals(me).length+1}/${ITEM_MAX}번째 아이템을 고르세요`):`내 턴: ${me.hand.length+1}/${PICKS}번째 카드를 고르세요`;
  $('picks').innerHTML=[1-ME,ME].map(i=>`<div class="side${i!==ME?'':' me'}">${P[i].name} ${P[i].hand.length}/${PICKS}: ${P[i].hand.map(c=>c.n+evosOf([c]).map(x=>` (+${x.n})`).join('')).join(', ')||'아직 없음'}</div>`).join('');
  $('pool').innerHTML='';
  byName(pool).forEach(c=>$('pool').append(el('button',`${art(c)}<span class="name">${nm(c)}</span>${evosOf([c]).map(x=>`<small>+ ${x.n}</small>`).join('')}`,'card',()=>act({t:'pick',i:pool.indexOf(c)}),done||busy||pending||!mine||!pickable(me,c))));
@@ -508,13 +520,19 @@ function draftView(){
 // 드래프트 화면은 가나다순 (고르는 번호는 원래 배열 기준이라 그대로)
 const byName=list=>[...list].sort((a,b)=>a.n.localeCompare(b.n,'ko'));
 function itemView(done){
- const mine=P[ME].items,my=!NET||picker('items')===ME;
- $('itemmsg').textContent=done?`아이템 드래프트 · 나 ${mine.length}/${ITEM_MAX} · ${P[1-ME].name} ${P[1-ME].items.length}/${ITEM_MAX}`:'아이템: 포켓몬 선택이 끝나면 드래프트가 시작돼요';
- $('slots').innerHTML=$('items').innerHTML=$('oslots').innerHTML='';
- const foe=P[1-ME];$('omsg').textContent=`${foe.name}가 고른 아이템 ${foe.items.length}/${ITEM_MAX}`;
- for(let i=0;i<ITEM_MAX;i++){const c=foe.items[i];$('oslots').append(el('button',c?`${art(c)}${c.n}`:'빈 칸',c?'got':'',null,true))}
- for(let i=0;i<ITEM_MAX;i++){const c=mine[i];$('slots').append(el('button',c?`${art(c)}${c.n}`:'빈 칸',c?'got':'',null,true))}
- byName(itemPool).forEach(c=>$('items').append(el('button',`${art(c)}<span class="name">${c.n}</span>`,'card',()=>act({t:'item',i:itemPool.indexOf(c)}),!done||busy||pending||!my||mine.length>=ITEM_MAX||!!c.myth&&mine.some(x=>x.myth))));
+ const mine=P[ME],foe=P[1-ME],my=!NET||picker('items')===ME;
+ $('itemmsg').textContent=done?`아이템 드래프트 · 나 ${normals(mine).length}/${ITEM_MAX} · ${foe.name} ${normals(foe).length}/${ITEM_MAX}`:'아이템: 포켓몬 선택이 끝나면 드래프트가 시작돼요';
+ $('omsg').textContent=`${foe.name}가 고른 아이템 ${normals(foe).length}/${ITEM_MAX}`;
+ const slots=(id,list,n)=>{$(id).innerHTML='';for(let i=0;i<n;i++){const c=list[i];$(id).append(el('button',c?`${art(c)}${c.n}`:'빈 칸',c?'got':'',null,true))}};
+ const choices=(id,list,who)=>{$(id).innerHTML='';byName(list).forEach(c=>$(id).append(el('button',`${art(c)}<span class="name">${c.n}</span>`,'card',()=>act({t:'item',i:itemPool.indexOf(c)}),!done||busy||pending||!my||!canTake(who,c))))};
+ slots('slots',normals(mine),ITEM_MAX);slots('oslots',normals(foe),ITEM_MAX);
+ choices('items',itemPool.filter(c=>!c.myth),ME);
+ $('mythbox').hidden=!mythOn();
+ if(!mythOn())return;
+ $('mythmsg').textContent=myths(mine).length?'신화 아이템 선택 완료':normalDone()?'신화 아이템 1장을 고르세요':'신화 아이템: 아이템 6장을 모두 고른 뒤 선택해요';
+ $('omythmsg').textContent=`${foe.name}의 신화 아이템`;
+ slots('mslot',myths(mine),1);slots('omslot',myths(foe),1);
+ choices('myths',itemPool.filter(c=>c.myth),ME);
 }
 function start(){
  // 드래프트한 카드는 덱이 되고, 4장을 뽑고 시작 (기본 포켓몬 2장 + 아이템 1장 확정, 1장 무작위)
