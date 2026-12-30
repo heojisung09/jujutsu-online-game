@@ -390,6 +390,7 @@ function myItem(c){
  setTimeout(cpuPick,600);
 }
 function cpuPick(){
+ if(NET)return;
  if(!busy||$('select').hidden)return;
  if(monDone()){if(P[1].items.length<ITEM_MAX)takeItem(1,itemChoice());return cpuNext()}
  pick(1,draftChoice());
@@ -475,7 +476,7 @@ const skill=(a,u)=>{
 };
 function draftView(){
  const me=P[ME],done=monDone(),all=done&&itemDone(),mine=!NET||picker(done?'items':'hand')===ME;
- $('turnmsg').textContent=all?'드래프트 완료':busy?'CPU가 고르는 중…':!mine?'상대가 고르는 중…':done?`내 턴: ${me.items.length+1}/${ITEM_MAX}번째 아이템을 고르세요`:`내 턴: ${me.hand.length+1}/${PICKS}번째 카드를 고르세요`;
+ $('turnmsg').textContent=all?'드래프트 완료':busy?(NET?'상대가 고르는 중…':'CPU가 고르는 중…'):!mine?'상대가 고르는 중…':done?`내 턴: ${me.items.length+1}/${ITEM_MAX}번째 아이템을 고르세요`:`내 턴: ${me.hand.length+1}/${PICKS}번째 카드를 고르세요`;
  $('picks').innerHTML=[1-ME,ME].map(i=>`<div class="side${i!==ME?'':' me'}">${P[i].name} ${P[i].hand.length}/${PICKS}: ${P[i].hand.map(c=>c.n+evosOf([c]).map(x=>` (+${x.n})`).join('')).join(', ')||'아직 없음'}</div>`).join('');
  $('pool').innerHTML='';
  byName(pool).forEach(c=>$('pool').append(el('button',`${art(c)}<span class="name">${nm(c)}</span>${evosOf([c]).map(x=>`<small>+ ${x.n}</small>`).join('')}`,'card',()=>act({t:'pick',i:pool.indexOf(c)}),done||busy||pending||!mine||!pickable(me,c))));
@@ -497,7 +498,7 @@ function start(){
  // 드래프트한 카드는 덱이 되고, 4장을 뽑고 시작 (기본 포켓몬 2장 + 아이템 1장 확정, 1장 무작위)
  P.forEach(p=>{const d=shuffle([...p.hand,...evosOf(p.hand),...p.items]);const take=f=>d.splice(d.findIndex(f),1)[0];p.hand=[take(basic),take(basic),take(c=>c.k==='item')];p.hand.push(...d.splice(0,OPEN-p.hand.length));p.deck=d});
  show('main');turnNo=0;over=false;setup=true;sel=null;busy=false;logs=[];G=[];stadium=null;
- say('첫 배치: 기본 유닛을 골라 전장과 대기석에 놓으세요. CPU가 선공입니다.');
+ if(!NET)say('첫 배치: 기본 유닛을 골라 전장과 대기석에 놓으세요. CPU가 선공입니다.');
  flying.clear();picked=null;using=false;P.forEach((q,i)=>q.hand.forEach((c,k)=>fly(i,c,200+k*350)));render();
 }
 // 요정 회복: p.mends에 쌓고 대상을 고름. 고르지 않으면 턴 종료 때 가장 다친 포켓몬에게 적용
@@ -698,7 +699,7 @@ function flip(manual,done,yes='앞면! 피해 +20',no='뒷면! HP 10 회복'){
  };
  coin.onpointercancel=()=>{start=null;if(!thrown)draw(0,0)};
  coin.onclick=e=>{if(manual&&e.detail===0)toss(max()*.7)};
- tip.textContent=manual?'동전을 위로 드래그해서 던지세요':'CPU가 동전을 던집니다';
+ tip.textContent=manual?'동전을 위로 드래그해서 던지세요':(NET?'상대가 동전을 던집니다':'CPU가 동전을 던집니다');
  if(!manual)setTimeout(()=>toss(max()*.7),600);
 }
 // ── 이펙트: 그림의 색·소재와 기술 이름에 맞춤
@@ -1043,6 +1044,7 @@ function wantAim(p){
 }
 // ── CPU: 소환 → 대기석 → 진화/아이템 → 공격 → 패 정리 ──
 function cpu(){
+ if(NET)return;
  syncCreator();
  autoMend(P[1]);
  const p=P[1];
@@ -1242,39 +1244,6 @@ $('grave').onclick=()=>{
  [...G].reverse().forEach(c=>list.append(el('div',`${art(c)}<span>${c.n}</span>`)));
  box.append(list,el('button','닫기','shut',close));m.append(box);m.hidden=false;
 };
-// ── 제한시간: 턴 20초, 카드 선택 10초 ──
-let tKey='',tEnd=0,tTry=0;
-const clock=document.createElement('div');clock.style.cssText='position:fixed;right:8px;top:8px;z-index:30;padding:4px 10px;border-radius:14px;background:#000c;color:#fff;font:700 16px sans-serif;pointer-events:none';
-if(document.body)document.body.append(clock);
-function timerState(){
- if(!P||pending||over)return null;
- if(!$('select').hidden){const done=monDone();if(busy||done&&itemDone()||NET&&picker(done?'items':'hand')!==ME)return null;return['d'+P[ME].hand.length+'-'+P[ME].items.length,10]}
- if(document.querySelector('main').hidden)return null;
- if(setup)return ready[ME]?null:['setup',20];
- return turn===ME?['t'+turnNo,20]:null;
-}
-function timeUp(){
- const p=P[ME],any=l=>l[Math.random()*l.length|0];
- if(!$('select').hidden){
-  if(!monDone())return act({t:'pick',i:pool.indexOf(any(pool.filter(c=>pickable(p,c))))});
-  return act({t:'item',i:itemPool.indexOf(any(itemPool))});
- }
- close();amt=aim=fin=hk=pend=null;
- if(setup){if(!p.active)act({t:'place',i:p.hand.findIndex(basic),spot:'active'});return act({t:'ready'})}
- if(mustPlace(p))return p.bench.length?act({t:'enter',i:p.bench.findIndex(u=>canEnter(p,u))}):act({t:'place',i:p.hand.findIndex(basic),spot:'bench'});
- if(tTry++<1&&!quick()&&canDraw(p))return act({t:'draw'});
- syncCreator();
- const a=p.active&&p.active.atk.find(x=>canAttack(p,x));
- if(a&&tTry<3){const foe=P[1-ME],t=a[4]==='snipe'?snipeTargets(a)[0]:aimOn(p)?foe.active||foe.bench[0]:null;return act({t:'attack',a:p.active.atk.indexOf(a),extra:0,final:null,target:t?field(foe).indexOf(t):-1})}
- act({t:'end',timeout:true});
-}
-setInterval(()=>{
- const st=timerState();
- if(!st){clock.hidden=true;return}
- const now=Date.now();if(st[0]!==tKey){tKey=st[0];tEnd=now+st[1]*1000;tTry=0}
- const left=Math.ceil((tEnd-now)/1000);clock.hidden=false;clock.textContent=`⏱ ${Math.max(0,left)}`;clock.style.color=left<=5?'#ff6b6b':'#fff';
- if(left<=0&&!busy){tEnd=now+1500;timeUp()}
-},250);
 $('go').onclick=()=>{NET=null;ME=0;rnd=Math.random;pending=false;ready=[];startDraft()};
 $('begin').onclick=()=>NET?act({t:'begin'}):start();
 $('back').onclick=toTitle;
@@ -1342,7 +1311,7 @@ function apply(m,seat){
   }else if(m.t==='draw'){
   if(mine&&!quick()&&canDraw(p)&&!mustPlace(p)){close();draw(p)}
  }else if(m.t==='end'){
-  if(mine&&(m.timeout||quick()||!canDraw(p))&&!mustPlace(p))endTurn();
+  if(mine&&(quick()||!canDraw(p))&&!mustPlace(p))endTurn();
  }else if(m.t==='attack'){
   syncCreator();
   const a=mine&&p.active&&p.active.atk[m.a];if(!a||!canAttack(p,a))return;
