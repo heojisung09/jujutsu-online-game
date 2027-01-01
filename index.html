@@ -123,7 +123,8 @@ main .slot{border-color:#3f5a3a66;color:#2f452b}
 :is(#slots,#oslots) button{min-height:64px;padding:3px;font-size:11px;margin:0}
 :is(#slots,#oslots) button:disabled.got{border:2px solid #cfb47a;opacity:1;background:var(--panel);color:var(--ink)}
 :is(#slots,#oslots) button:disabled:not(.got){border:2px dashed #6b7083;background:none;box-shadow:none}
-#items{display:grid;grid-template-columns:repeat(4,80px);justify-content:center;gap:6px}
+#items .grp h3{margin:12px auto 6px;max-width:338px;padding:3px 0;font-size:13px;font-weight:400;border-bottom:2px solid #cfb47a}
+#items .grid{display:grid;grid-template-columns:repeat(4,80px);justify-content:center;gap:6px}
 #items .card{width:auto;margin:0;padding:4px;text-align:center}
 #items .name{font-size:11px}
 #mythbox{border:2px solid #e0b13c;border-radius:10px;margin-top:12px;padding:4px 6px 10px;text-align:center}
@@ -546,20 +547,24 @@ function draftView(){
 }
 // 드래프트 화면은 가나다순 (고르는 번호는 원래 배열 기준이라 그대로)
 const byName=list=>[...list].sort((a,b)=>a.n.localeCompare(b.n,'ko'));
+// 아이템 선택칸 분류 (보여주기만 나눔, 고르는 개수는 합산)
+const ITEM_GROUPS=[['포켓몬의 도구',c=>c.fx==='tool'&&!c.berry],['아이템',c=>c.fx!=='tool'&&c.fx!=='stadium'],['스타디움',c=>c.fx==='stadium'],['열매',c=>!!c.berry]];
 function itemView(done){
  const mine=P[ME],foe=P[1-ME],my=!NET||picker('items')===ME;
  $('itemmsg').textContent=done?`아이템 드래프트 · 나 ${normals(mine).length}/${ITEM_MAX} · ${foe.name} ${normals(foe).length}/${ITEM_MAX}`:'아이템: 포켓몬 선택이 끝나면 드래프트가 시작돼요';
  $('omsg').textContent=`${foe.name}가 고른 아이템 ${normals(foe).length}/${ITEM_MAX}`;
  const slots=(id,list,n)=>{$(id).innerHTML='';for(let i=0;i<n;i++){const c=list[i];$(id).append(el('button',c?`${art(c)}${c.n}`:'빈 칸',c?'got':'',null,true))}};
- const choices=(id,list,who)=>{$(id).innerHTML='';byName(list).forEach(c=>$(id).append(el('button',`${art(c)}<span class="name">${c.n}</span>`,'card',()=>act({t:'item',i:itemPool.indexOf(c)}),!done||busy||pending||!my||!canTake(who,c))))};
+ const choices=(box,list,who)=>{box.innerHTML='';byName(list).forEach(c=>box.append(el('button',`${art(c)}<span class="name">${c.n}</span>`,'card',()=>act({t:'item',i:itemPool.indexOf(c)}),!done||busy||pending||!my||!canTake(who,c))))};
  slots('slots',normals(mine),ITEM_MAX);slots('oslots',normals(foe),ITEM_MAX);
- choices('items',itemPool.filter(c=>!c.myth),ME);
+ $('items').innerHTML='';
+ ITEM_GROUPS.forEach(([title,is])=>{const list=itemPool.filter(c=>!c.myth&&is(c));if(!list.length)return;
+  const grid=el('div','','grid'),grp=el('div',`<h3>${title}</h3>`,'grp');choices(grid,list,ME);grp.append(grid);$('items').append(grp)});
  $('mythbox').hidden=!mythOn();
  if(!mythOn())return;
  $('mythmsg').textContent=myths(mine).length?'신화 아이템 선택 완료':normalDone()?'신화 아이템 1장을 고르세요':'신화 아이템: 아이템 6장을 모두 고른 뒤 선택해요';
  $('omythmsg').textContent=`${foe.name}의 신화 아이템`;
  slots('mslot',myths(mine),1);slots('omslot',myths(foe),1);
- choices('myths',itemPool.filter(c=>c.myth),ME);
+ choices($('myths'),itemPool.filter(c=>c.myth),ME);
 }
 function start(){
  // 드래프트한 카드는 덱이 되고, 4장을 뽑고 시작 (기본 포켓몬 2장 + 아이템 1장 확정, 1장 무작위)
